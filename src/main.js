@@ -1,69 +1,159 @@
 import './style.css'
-import Phaser, {Physics} from 'phaser'
+import Phaser from 'phaser'
 
 const sizes = {
-    width: 1920,
-    height: 1080
+    width: 640,
+    height: 360
 }
 
 const speedDown = 300
 
 class GameScene extends Phaser.Scene {
-    constructor(parameters) {
-        super(parameters)
+    constructor() {
+        super('GameScene')
         this.player
         this.playerSpeed = speedDown + 50
         this.cursor
+
+        // Modified dungeon with wider corridors and more open spaces
+        this.dungeon = [
+            [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+            [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+            [1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+            [1, 0, 0, 0, 1, 0, 0, 4, 0, 0, 0, 0, 4, 0, 1, 0, 0, 0, 0, 1],
+            [1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 1],
+            [1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+            [1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+            [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 1],
+            [1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 2, 1],
+            [1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+            [1, 0, 0, 0, 1, 0, 0, 0, 4, 0, 0, 0, 4, 0, 1, 0, 0, 0, 0, 1],
+            [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+            [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+            [1, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 0, 7, 1],
+            [1, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+            [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+        ]
+
+        this.cellSize = 32
     }
 
     preload() {
-        this.load.image('character', 'assets/sprites/character.png')
-        this.load.image('background', 'assets/tilesets/background_n.png')
-        this.load.image('player', 'assets/sprites/character.png')
+        this.load.image('floor', 'assets/tilesets/floor.png')
+        this.load.image('wall', 'assets/tilesets/wall.png')
+        this.load.image('lava', 'assets/tilesets/lava.png')
+        this.load.image('player', 'assets/sprites/player.png')
+        this.load.image('torch', 'assets/tilesets/torch.png')
+        this.load.image('door', 'assets/tilesets/door.png')
     }
 
     create() {
-        this.add.image(0, 0, 'background').setOrigin(0, 0)
+        // Calculate dungeon dimensions
+        const dungeonWidth = this.dungeon[0].length * this.cellSize
+        const dungeonHeight = this.dungeon.length * this.cellSize
         
-        // Create physics-enabled player sprite instead of regular image
-        this.player = this.physics.add.sprite(250, 450, 'player').setOrigin(0.5, 1)
+        // Set world bounds first
+        this.physics.world.setBounds(0, 0, dungeonWidth, dungeonHeight)
         
-        // Optional: prevent player from going out of world bounds
+        this.createDungeon()
+
+        // Player - positioned in a more open starting area
+        this.player = this.physics.add.sprite(96, 64, 'player').setOrigin(0.5, 1)
+        this.player.setSize(24, 24) // Make player hitbox slightly smaller for easier navigation
         this.player.setCollideWorldBounds(true)
-        
+
+        // Collisions
+        this.physics.add.collider(this.player, this.walls)
+        this.physics.add.collider(this.player, this.lava, () => {
+            console.log("🔥 Player hit lava!")
+            this.scene.restart()
+        })
+
+        // Door overlap (win condition)
+        this.physics.add.overlap(this.player, this.door, () => {
+            console.log("🎉 You reached the door! Level complete!")
+            this.scene.restart()
+        })
+
+        // Controls
         this.cursor = this.input.keyboard.createCursorKeys()
+
+        // Camera follow player
+        this.cameras.main.setBounds(0, 0, dungeonWidth, dungeonHeight)
+        this.cameras.main.startFollow(this.player, true, 0.08, 0.08)
+    }
+
+    createDungeon() {
+        this.walls = this.physics.add.staticGroup()
+        this.lava = this.physics.add.staticGroup()
+
+        for (let row = 0; row < this.dungeon.length; row++) {
+            for (let col = 0; col < this.dungeon[row].length; col++) {
+                const x = col * this.cellSize + this.cellSize / 2
+                const y = row * this.cellSize + this.cellSize / 2
+                const cell = this.dungeon[row][col]
+
+                // Add floor tiles for all non-wall spaces
+                if (cell !== 1) {
+                    this.add.image(x, y, 'floor')
+                }
+
+                switch (cell) {
+                    case 1: // Wall
+                        this.walls.create(x, y, 'wall')
+                        break
+                    case 2: // Lava
+                        this.lava.create(x, y, 'lava')
+                        break
+                    case 3: // Door (goal)
+                        this.door = this.physics.add.staticImage(x, y, 'door')
+                        break
+                    case 4: // Torch with lighting effect
+                        this.add.image(x, y, 'torch')
+                        const light = this.add.circle(x, y, 80, 0xFFD700, 0.1)
+                        this.tweens.add({
+                            targets: light,
+                            alpha: { from: 0.05, to: 0.2 },
+                            duration: 800 + Math.random() * 1200,
+                            yoyo: true,
+                            repeat: -1,
+                            ease: 'Sine.easeInOut'
+                        })
+                        break
+                    case 7: // Special item/treasure
+                        const treasure = this.add.circle(x, y, 8, 0xFFD700)
+                        this.tweens.add({
+                            targets: treasure,
+                            scaleX: { from: 0.8, to: 1.2 },
+                            scaleY: { from: 0.8, to: 1.2 },
+                            duration: 1000,
+                            yoyo: true,
+                            repeat: -1,
+                            ease: 'Sine.easeInOut'
+                        })
+                        break
+                }
+            }
+        }
     }
 
     update() {
         const { up, down, left, right } = this.cursor
-
-        // Calculate movement direction
         let velocityX = 0
         let velocityY = 0
 
-        if (left.isDown) {
-            velocityX = -1
-        } else if (right.isDown) {
-            velocityX = 1
-        }
+        if (left.isDown) velocityX = -1
+        else if (right.isDown) velocityX = 1
 
-        if (up.isDown) {
-            velocityY = -1
-        } else if (down.isDown) {
-            velocityY = 1
-        }
+        if (up.isDown) velocityY = -1
+        else if (down.isDown) velocityY = 1
 
-        // Normalize diagonal movement
+        // Normalize diagonal movement and apply velocity
         if (velocityX !== 0 && velocityY !== 0) {
-            // When moving diagonally, multiply by 0.707 (approximately 1/√2)
-            // This keeps the total speed consistent
             const normalizedSpeed = this.playerSpeed * 0.707
-            this.player.setVelocityX(velocityX * normalizedSpeed)
-            this.player.setVelocityY(velocityY * normalizedSpeed)
+            this.player.setVelocity(velocityX * normalizedSpeed, velocityY * normalizedSpeed)
         } else {
-            // When moving in a single direction, use full speed
-            this.player.setVelocityX(velocityX * this.playerSpeed)
-            this.player.setVelocityY(velocityY * this.playerSpeed)
+            this.player.setVelocity(velocityX * this.playerSpeed, velocityY * this.playerSpeed)
         }
     }
 }
@@ -72,12 +162,11 @@ const config = {
     type: Phaser.WEBGL,
     width: sizes.width,
     height: sizes.height,
-    // canvas: gameCanvas, // Comment this out if gameCanvas is not defined
+    canvas: document.getElementById("gameCanvas"),
     physics: {
         default: 'arcade',
         arcade: {
-            // gravity: { y: speedDown },
-            debug: true
+            debug: false
         }
     },
     scene: [GameScene]
